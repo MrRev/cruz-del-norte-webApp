@@ -55,6 +55,8 @@ Son variables **del servidor**: las leen las funciones de `api/`, nunca el naveg
 | `PURCHASE_TOKEN_SECRET` | Sí | Firma los tokens de compra. Cadena aleatoria de 32+ caracteres. |
 | `DNI_API_URL` | No | Servicio de consulta de DNI. Por defecto `https://api.apiperu.pe`. |
 | `DNI_API_TOKEN` / `DNI_API_KEY` | No | Credenciales de apiperu.pe. Con ellas, al escribir un DNI se completan nombres y apellidos; sin ellas, se escriben a mano. |
+| `REALTIME_VENTAS_TOKEN` | No | `true` activa el **tiempo real** del mapa de asientos (ver "Tiempo real"). ⚠️ Temporal: expone el token de ventas. |
+| `REALTIME_WS_URL` | No | URL del WebSocket si no es la de `API_BASE_URL` (con `ws://` o `wss://`). |
 
 Para generar `PURCHASE_TOKEN_SECRET`:
 
@@ -91,7 +93,7 @@ Después de cambiar `.env.local`, reinicie `npm run dev`.
 | Paso | En la web | Función de `api/` → backend |
 |---|---|---|
 | Buscar | Salidas de una ruta y fecha | `GET /api/disponibilidad` → `GET /api/v1/viajes/disponibilidad` (SC-01) |
-| Mapa de asientos | Horizontal en computadora, vertical en celular. Se actualiza cada 15 s | `GET /api/asientos` → `GET /api/v1/viajes/{id}/asientos` (SC-01) |
+| Mapa de asientos | Horizontal en computadora, vertical en celular. Cambios **al instante** con el tiempo real activado; si no, cada 15 s | `GET /api/asientos` → `GET /api/v1/viajes/{id}/asientos` (SC-01) |
 | Elegir asiento | Queda reservado al tocarlo, con cuenta regresiva (hasta 10 por compra) | `retener` → `POST /api/v1/reservas/hold` → reserva `TEMPORAL` (SC-02) + **token de compra** |
 | Quitar asiento o salir | Se libera | `liberar` → `POST /api/v1/reservas/{id}/liberacion` (SC-02) |
 | Pasajeros | DNI, nombres y apellidos por asiento. Autocompletado por DNI y sin DNI repetidos | `pasajero` → `PATCH /api/v1/reservas/{id}/pasajero` (SC-02); `POST /api/dni` → apiperu.pe |
@@ -101,6 +103,21 @@ Después de cambiar `.env.local`, reinicie `npm run dev`.
 - El **precio** de cada asiento lo calcula el backend; la web paga exactamente ese monto.
 - La compra en curso se guarda en `sessionStorage`: recargar la página no la pierde. Si la reserva vence, se ofrece elegir de nuevo.
 - **Pago:** el backend todavía no tiene una pasarela real (el proveedor Culqi no está implementado) y aprueba los pagos con su simulador, sin cobro a la tarjeta.
+
+## Tiempo real del mapa de asientos
+
+Si dos personas miran el mismo viaje, cada una ve **al instante** los asientos que retiene o libera la otra, y también las ventas de la consola. Usa el WebSocket que ya tiene el backend (`/api/v1/reservas/ws/{idViaje}`, SC-02), igual que la consola:
+
+1. Al abrir el mapa, la web pide un token a `/api/tiempo-real`.
+2. Se conecta al socket de la VPS y recibe `snapshot` (estado de todos los asientos), `seat_held` y `seat_released`. Aparece el indicador **"En vivo"**.
+3. Si la conexión se corta, reintenta sola (1 s, 2 s, 4 s… hasta 10 s) y pide un token nuevo si el anterior venció.
+4. El mapa se sigue refrescando cada 30 s como respaldo, porque el backend no avisa cuando una reserva **vence**.
+
+Que dos personas elijan el mismo asiento al mismo tiempo nunca termina en venta doble: el backend acepta solo la primera reserva (índice único por viaje y asiento) y la otra persona ve "El asiento ya no está disponible".
+
+⚠️ **Temporal y desactivado por defecto** (`REALTIME_VENTAS_TOKEN=true` para activarlo). El socket del backend solo acepta tokens `ADMIN` o `VENTAS`, así que `/api/tiempo-real` entrega al navegador el **token de la cuenta de servicio**: quien abra F12 obtiene acceso de vendedor por 2 horas (reservas, DNI y pagos de todos) y puede saltarse el token de compra. No lo active con datos reales. La solución definitiva está en el backend: un socket **de solo lectura sin token** que no envíe ids de reservas, y que avise cuando una reserva vence. Al tenerlo, se borra `api/tiempo-real.js` y la web se conecta sin token.
+
+Sin la variable (o en `false`), `/api/tiempo-real` responde 404 y la web refresca el mapa cada 15 s.
 
 ## Rutas y próximas salidas
 
@@ -132,6 +149,7 @@ Hoy el backend exige un token con rol `VENTAS` para consultar viajes, reservar, 
 | `/api/asientos?idViaje` | GET | Mapa de asientos con precios |
 | `/api/compra` | POST | `{ accion: retener \| liberar \| pasajero \| pagar \| emitir, ... }` |
 | `/api/dni` | POST | `{ dni, token }` → nombres y apellidos |
+| `/api/tiempo-real` | GET | Token para el WebSocket de asientos (solo con `REALTIME_VENTAS_TOKEN=true`, ver "Tiempo real") |
 
 Como las llamadas al backend salen del servidor (no del navegador), el backend **no** necesita el dominio de Vercel en `CORS_ALLOWED_ORIGINS`.
 
@@ -139,7 +157,7 @@ Como las llamadas al backend salen del servidor (no del navegador), el backend *
 
 1. En [vercel.com](https://vercel.com) → **Add New… → Project** → importe este repositorio.
 2. Vercel detecta Vite y usa `vercel.json`: build `npm run build`, salida `dist`, y redirección de las páginas a `index.html` (para que `/destinos` no dé 404 al recargar).
-3. En **Environment Variables** agregue `API_BASE_URL`, `API_USUARIO`, `API_PASSWORD`, `PURCHASE_TOKEN_SECRET` y, si tiene, `DNI_API_TOKEN` / `DNI_API_KEY`.
+3. En **Environment Variables** agregue `API_BASE_URL`, `API_USUARIO`, `API_PASSWORD`, `PURCHASE_TOKEN_SECRET` y, si tiene, `DNI_API_TOKEN` / `DNI_API_KEY`. Para el tiempo real, `REALTIME_VENTAS_TOKEN=true` (ver advertencia).
 4. **Deploy.** Cada push a `main` vuelve a desplegar; cada PR genera una vista previa.
 
 **Limitaciones actuales** (dependen del backend, no de la web):
@@ -153,7 +171,7 @@ Como las llamadas al backend salen del servidor (no del navegador), el backend *
 ```text
 api/                            funciones de servidor (Vercel)
   _lib/backend.js               cuenta de servicio, tokens de compra, límites por IP
-  disponibilidad.js · asientos.js · compra.js · dni.js
+  disponibilidad.js · asientos.js · compra.js · dni.js · tiempo-real.js
 vercel.json                     build, salida y redirección de páginas
 src/
   main.jsx                      punto de entrada
@@ -176,4 +194,5 @@ src/
 - Datos de contacto y agencias reales en `src/shared/contact.js` (hoy son de ejemplo) y preguntas frecuentes en `src/features/landing/components/Faq.jsx`.
 - Contenido de términos y condiciones, privacidad y Libro de Reclamaciones.
 - Endpoints públicos en el backend, para que la web no dependa de una cuenta de ventas.
+- Socket de asientos de solo lectura sin token en el backend, para quitar el token de ventas del tiempo real.
 - Pago con tarjeta (Culqi) y envío del pasaje por correo.

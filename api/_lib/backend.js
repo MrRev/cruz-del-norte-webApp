@@ -67,6 +67,14 @@ async function serviceToken(force = false) {
   return pending
 }
 
+// Token de la cuenta de servicio y su vencimiento (lo usa api/tiempo-real.js).
+export async function serviceSession() {
+  const token = await serviceToken()
+  return { token, expiresAt: cached?.expiresAt ?? Date.now() + 60 * 60_000 }
+}
+
+export const backendBaseUrl = API_BASE_URL
+
 // Llama al backend con la cuenta de servicio. Devuelve los datos o lanza HttpError
 // con el mensaje del backend (que ya está pensado para mostrarse al usuario).
 export async function backend(path, options = {}, retried = false) {
