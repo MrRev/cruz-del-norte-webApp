@@ -4,13 +4,23 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { Header } from '../shared/ui/Header'
 import { getSeatMap } from '../features/travel/services/travelService'
 import { MAX_SEATS, usePurchase } from '../features/purchase/hooks/usePurchase'
+import { useSeatRealtime } from '../features/purchase/hooks/useSeatRealtime'
 import { SeatMap } from '../features/purchase/components/SeatMap'
 import { PassengersStep } from '../features/purchase/components/PassengersStep'
 import { PaymentStep } from '../features/purchase/components/PaymentStep'
 import { Confirmation } from '../features/purchase/components/Confirmation'
 import { PurchaseSummary, Stepper } from '../features/purchase/components/PurchaseSummary'
 
+// Refresco del mapa: cada 15 s sin tiempo real; cada 30 s con el socket
+// conectado (solo como respaldo: el backend no avisa cuando vence una reserva).
 const MAP_REFRESH_MS = 15_000
+const MAP_REFRESH_LIVE_MS = 30_000
+
+// Aplica al mapa el estado de algunos asientos, conservando precios y posición.
+const patchSeats = (map, changes) => map && {
+  ...map,
+  asientos: map.asientos.map(seat => (changes.has(seat.idAsiento) ? { ...seat, ...changes.get(seat.idAsiento) } : seat)),
+}
 
 export function PurchasePage() {
   const { idViaje } = useParams()
@@ -26,13 +36,22 @@ export function PurchasePage() {
     try { setMap(await getSeatMap(idViaje)); setMapError('') } catch (e) { setMapError(e.message || 'No pudimos cargar el mapa de asientos.') }
   }, [idViaje])
 
-  // Mapa de asientos: carga inicial y refresco periódico para ver lo que eligen otros.
+  // Tiempo real: el WebSocket del backend avisa cuando alguien retiene o libera un asiento.
+  const realtime = useSeatRealtime(idViaje, {
+    enabled: state.step === 'asientos',
+    onSnapshot: asientos => setMap(current => patchSeats(current, new Map(asientos.map(a => [a.idAsiento, { estado: a.estado, disponible: a.disponible }])))),
+    onHeld: ({ idAsiento, estado }) => setMap(current => patchSeats(current, new Map([[idAsiento, { estado: estado || 'TEMPORAL', disponible: false }]]))),
+    onReleased: ({ idAsiento }) => setMap(current => patchSeats(current, new Map([[idAsiento, { estado: 'DISPONIBLE', disponible: true }]]))),
+  })
+  const live = realtime === 'en-vivo'
+
+  // Mapa de asientos: carga inicial y refresco periódico de respaldo.
   useEffect(() => {
     if (state.step !== 'asientos') return undefined
     loadMap()
-    const timer = setInterval(loadMap, MAP_REFRESH_MS)
+    const timer = setInterval(loadMap, live ? MAP_REFRESH_LIVE_MS : MAP_REFRESH_MS)
     return () => clearInterval(timer)
-  }, [loadMap, state.step])
+  }, [loadMap, state.step, live])
 
   useEffect(() => { document.title = `Compra ${trip.origen} → ${trip.destino} · Cruz del Norte` }, [trip.origen, trip.destino])
   // Cada paso empieza arriba (en celular el botón "Continuar" queda al fondo).
@@ -74,7 +93,10 @@ export function PurchasePage() {
                     <h2 className="text-xl font-bold text-ink">Elige tus asientos</h2>
                     <p className="text-sm text-ink-soft">Hasta {MAX_SEATS} por compra. Al tocar un asiento lo reservamos para ti.</p>
                   </div>
-                  {busy && <span className="flex items-center gap-1.5 text-sm text-pine-600"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Actualizando…</span>}
+                  <div className="flex items-center gap-3">
+                    {busy && <span className="flex items-center gap-1.5 text-sm text-pine-600"><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Actualizando…</span>}
+                    {live && <span className="flex items-center gap-1.5 rounded-full bg-mint-50 px-2.5 py-1 text-xs font-semibold text-pine-600" title="Los asientos se actualizan al instante"><span className="size-2 animate-pulse rounded-full bg-mint-500" aria-hidden="true" /> En vivo</span>}
+                  </div>
                 </div>
                 {mapError && <p className="rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700">{mapError}</p>}
                 {!map && !mapError && <div className="mx-auto h-96 max-w-xs animate-pulse rounded-[28px] bg-canvas" />}
