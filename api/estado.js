@@ -1,8 +1,8 @@
 // GET /api/estado → { backend: true|false }
 // Comprueba si el sistema de ventas responde. Usa la ruta de la API de viajes
 // (SC-01) a través del gateway: si el servicio o la VPS están caídos, falla.
-// El resultado se comparte unos segundos en la caché de Vercel para que muchas
-// visitas no multipliquen las consultas a la VPS.
+// Sin caché: es la única fuente que puede declarar que el backend volvió, y
+// una respuesta guardada haría aparecer "¡Listo!" con el backend aún caído.
 import { backendBaseUrl, json } from './_lib/backend.js'
 
 export const GET = async () => {
@@ -14,5 +14,5 @@ export const GET = async () => {
   } catch {
     backend = false
   }
-  return json({ backend }, 200, { 'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=5' })
+  return json({ backend })
 }

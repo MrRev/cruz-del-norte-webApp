@@ -38,10 +38,11 @@ export function reportProblem(kind) {
   if (snapshot.problema !== currentProblem()) publish()
 }
 
-export function reportOk({ web = true, backend = false } = {}) {
-  const changed = (web && flags.web) || (backend && flags.backend) || flags.offline
-  if (web) flags.web = false
-  if (backend) flags.backend = false
+// Una respuesta de nuestras funciones prueba que hay internet y que el servidor
+// de la web responde. El backend solo lo da por recuperado checkNow().
+export function reportOk() {
+  const changed = flags.web || flags.offline
+  flags.web = false
   flags.offline = false
   if (changed) publish()
 }
