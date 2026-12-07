@@ -54,6 +54,12 @@ const actions = {
       })
       return { idTransaccion: pago.idTransaccion, estado: pago.estado }
     } catch (error) {
+      if (error.caido === 'no-conecta') {
+        throw new HttpError(error.status, 'El sistema de pagos no está disponible en este momento. No se realizó ningún cobro. Intenta nuevamente en unos minutos.', error.caido)
+      }
+      if (error.caido === 'sin-respuesta') {
+        throw new HttpError(error.status, 'No pudimos confirmar tu pago a tiempo. Si vuelves a intentarlo no se te cobrará dos veces.', error.caido)
+      }
       // Ya estaba pagada (p. ej. se cortó la conexión): se recupera ese pago.
       if (error.status !== 409 || !/pago aprobado/i.test(error.message)) throw error
       const pago = await backend(`/api/v1/pagos/${idReserva}/aprobado`)

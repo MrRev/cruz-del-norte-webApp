@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useReconnects } from '../shared/connection/connection'
 import { AlertCircle, ArrowRight, BusFront, Clock3, Users } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { Header } from '../shared/ui/Header'
@@ -7,6 +8,7 @@ import { searchTrips } from '../features/travel/services/travelService'
 import { BUS_LABEL, formatLongDate, formatSoles } from '../shared/format'
 
 export function SearchResultsPage() {
+  const reconnects = useReconnects()
   const [params] = useSearchParams()
   const origen = params.get('origen') || ''
   const destino = params.get('destino') || ''
@@ -21,7 +23,7 @@ export function SearchResultsPage() {
       .then(data => active && setState({ loading: false, error: '', viajes: data.viajes || [] }))
       .catch(error => active && setState({ loading: false, error: error.message || 'No pudimos consultar las salidas.', viajes: [] }))
     return () => { active = false }
-  }, [origen, destino, fecha])
+  }, [origen, destino, fecha, reconnects])
 
   useEffect(() => { document.title = `${origen} → ${destino} · Cruz del Norte` }, [origen, destino])
 

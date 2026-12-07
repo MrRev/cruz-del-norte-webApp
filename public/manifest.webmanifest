@@ -1,0 +1,14 @@
+{
+  "name": "Cruz del Norte · Pasajes de bus",
+  "short_name": "Cruz del Norte",
+  "description": "Compra tus pasajes de bus en línea y elige tu asiento en tiempo real.",
+  "lang": "es-PE",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f9f8",
+  "theme_color": "#10353a",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

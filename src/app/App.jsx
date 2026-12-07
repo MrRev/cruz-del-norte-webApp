@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
 import { Footer } from '../shared/ui/Footer'
+import { ConnectionBanner } from '../shared/connection/ConnectionBanner'
 import { HomePage } from '../pages/HomePage'
 import { SearchResultsPage } from '../pages/SearchResultsPage'
 import { InfoPage } from '../pages/InfoPage'
@@ -35,7 +36,8 @@ export function App() {
       <ScrollManager />
       <TitleReset />
       <div className="flex min-h-screen flex-col">
-        <div className="flex-1">
+        <ConnectionBanner />
+        <div className="relative flex-1">
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/destinos" element={<DestinationsPage />} />
