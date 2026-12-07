@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { request } from '../../../shared/api/http'
+import { checkNow } from '../../../shared/connection/connection'
 
 // Tiempo real del mapa de asientos con el WebSocket del backend
 // (/api/v1/reservas/ws/{idViaje}), igual que la consola de operaciones.
@@ -71,6 +72,9 @@ export function useSeatRealtime(idViaje, { enabled = true, onSnapshot, onHeld, o
       socket.onclose = event => {
         clearInterval(pingTimer)
         if (stopped) return
+        // Se cortó el tiempo real sin que lo cerráramos: puede que el backend se
+        // haya caído. Se comprueba al instante para avisar sin esperar.
+        if (event.code !== 1008) checkNow()
         // 1008: el backend rechazó el token (p. ej. venció) → se pide uno nuevo.
         scheduleReconnect(event.code === 1008)
       }

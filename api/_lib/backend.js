@@ -19,13 +19,18 @@ export class HttpError extends Error {
   constructor(status, message, caido = null) { super(message); this.status = status; this.caido = caido }
 }
 
-const BACKEND_TIMEOUT_MS = 8_000
+// Plazos para esperar al backend, contando el inicio de sesión si hace falta.
+// Cortos para que la web avise en pocos segundos si el backend no responde;
+// más largos para pagar y emitir, que con una pasarela real pueden tardar.
+export const READ_TIMEOUT_MS = 3_500
+export const PAYMENT_TIMEOUT_MS = 12_000
 const UNAVAILABLE = 'El sistema de ventas no está disponible en este momento. Intenta nuevamente en unos minutos.'
 
 // fetch con tiempo límite: distingue "no conecta" de "se agotó el tiempo".
-async function fetchBackend(url, options) {
+async function fetchBackend(url, options, deadline) {
+  const remaining = Math.max(250, deadline - Date.now())
   try {
-    return await fetch(url, { ...options, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) })
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(remaining) })
   } catch (error) {
     const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError'
     throw new HttpError(timeout ? 504 : 503, UNAVAILABLE, timeout ? 'sin-respuesta' : 'no-conecta')
@@ -57,13 +62,13 @@ export async function readJson(request) {
 let cached = null // { token, expiresAt }
 let pending = null
 
-async function login() {
+async function login(deadline) {
   if (!env('API_USUARIO') || !env('API_PASSWORD')) throw new HttpError(503, 'El sistema de ventas no está configurado.')
   const response = await fetchBackend(`${API_BASE_URL()}/api/v1/auth/login`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ usuario: env('API_USUARIO'), password: env('API_PASSWORD') }),
-  })
+  }, deadline)
   const data = await response.json().catch(() => null)
   if (!response.ok || !data?.access_token) {
     console.error('[api] login del backend rechazado', response.status)
@@ -74,9 +79,9 @@ async function login() {
   return cached.token
 }
 
-async function serviceToken(force = false) {
+async function serviceToken(force = false, deadline = Date.now() + READ_TIMEOUT_MS) {
   if (!force && cached && cached.expiresAt - Date.now() > 60_000) return cached.token
-  pending ??= login().finally(() => { pending = null })
+  pending ??= login(deadline).finally(() => { pending = null })
   return pending
 }
 
@@ -90,14 +95,15 @@ export const backendBaseUrl = API_BASE_URL
 
 // Llama al backend con la cuenta de servicio. Devuelve los datos o lanza HttpError
 // con el mensaje del backend (que ya está pensado para mostrarse al usuario).
-export async function backend(path, options = {}, retried = false) {
+// `timeoutMs` es el plazo total, incluido el inicio de sesión.
+export async function backend(path, options = {}, { timeoutMs = READ_TIMEOUT_MS, deadline = Date.now() + timeoutMs, retried = false } = {}) {
   const headers = { Accept: 'application/json', ...(options.headers || {}) }
   if (options.body) headers['Content-Type'] = 'application/json'
-  headers.Authorization = `Bearer ${await serviceToken()}`
-  const response = await fetchBackend(`${API_BASE_URL()}${path}`, { ...options, headers })
+  headers.Authorization = `Bearer ${await serviceToken(false, deadline)}`
+  const response = await fetchBackend(`${API_BASE_URL()}${path}`, { ...options, headers }, deadline)
   if (response.status === 401 && !retried) {
-    await serviceToken(true)
-    return backend(path, options, true)
+    await serviceToken(true, deadline)
+    return backend(path, options, { deadline, retried: true })
   }
   const raw = await response.text()
   let data = null
@@ -110,6 +116,11 @@ export async function backend(path, options = {}, retried = false) {
     if (!data && [502, 503, 504].includes(response.status)) {
       throw new HttpError(response.status, UNAVAILABLE, response.status === 504 ? 'sin-respuesta' : 'no-conecta')
     }
+    // 503 del servicio (p. ej. "La base de datos está temporalmente ocupada"): no
+    // llegó a procesarse. 500: error interno, no se sabe si se procesó.
+    // En ambos casos el cliente ve "sistema no disponible", no el detalle técnico.
+    if (response.status === 503) throw new HttpError(503, UNAVAILABLE, 'no-conecta')
+    if (response.status === 500) throw new HttpError(500, UNAVAILABLE, 'sin-respuesta')
     throw new HttpError(response.status, data?.mensaje || data?.detail || 'No pudimos completar la operación.')
   }
   return data

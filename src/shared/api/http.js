@@ -15,15 +15,18 @@ import { reportOk, reportProblem } from '../connection/connection'
 // el aviso se mantiene al cambiar de página y no "parpadea".
 const OFFLINE = 'Parece que no tienes conexión a internet. Revisa tu conexión e intenta nuevamente.'
 const WEB_DOWN = 'No pudimos conectar con nuestro sitio. Intenta nuevamente en unos minutos.'
+// Plazo para que responda nuestro servidor (que a su vez espera al backend ~3,5 s).
+// Pagar y emitir usan uno más largo (ver purchaseService.js).
+const DEFAULT_TIMEOUT_MS = 5_000
 
-export async function request(path, options = {}) {
+export async function request(path, { timeoutMs = DEFAULT_TIMEOUT_MS, ...options } = {}) {
   const headers = new Headers(options.headers || {})
   headers.set('Accept', 'application/json')
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
 
   let response
   try {
-    response = await fetch(path, { ...options, headers })
+    response = await fetch(path, { ...options, headers, signal: AbortSignal.timeout(timeoutMs) })
   } catch {
     const offline = navigator.onLine === false
     reportProblem(offline ? 'sin-internet' : 'servidor-web')
@@ -57,4 +60,4 @@ export async function request(path, options = {}) {
   return data
 }
 
-export const postJson = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) })
+export const postJson = (path, body, options = {}) => request(path, { ...options, method: 'POST', body: JSON.stringify(body) })
