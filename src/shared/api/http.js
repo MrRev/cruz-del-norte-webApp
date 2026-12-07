@@ -8,9 +8,13 @@ import { reportOk, reportProblem } from '../connection/connection'
 // - fetch falla           → sin internet, o el servidor de la web no responde
 // - error sin JSON        → respuesta que no es de nuestras funciones (p. ej. Vercel pausado)
 // - error con `caido`     → nuestras funciones respondieron, pero el backend no
+//
+// Una respuesta exitosa NO da por recuperado el backend: puede venir de la
+// caché de Vercel (p. ej. /api/disponibilidad) aunque el backend esté caído.
+// Solo la comprobación real (/api/estado, sin caché) declara que volvió; así
+// el aviso se mantiene al cambiar de página y no "parpadea".
 const OFFLINE = 'Parece que no tienes conexión a internet. Revisa tu conexión e intenta nuevamente.'
 const WEB_DOWN = 'No pudimos conectar con nuestro sitio. Intenta nuevamente en unos minutos.'
-const CHECKS = new Set(['/api/ping', '/api/estado'])
 
 export async function request(path, options = {}) {
   const headers = new Headers(options.headers || {})
@@ -41,13 +45,8 @@ export async function request(path, options = {}) {
   }
 
   // Respondieron nuestras funciones: el servidor de la web está bien.
-  if (data?.caido) {
-    reportOk({ web: true })
-    reportProblem('backend')
-  } else {
-    // Si además la respuesta pasó por el backend (incluso un 409 o un 422), el backend responde.
-    reportOk({ web: true, backend: !CHECKS.has(path.split('?')[0]) })
-  }
+  reportOk()
+  if (data?.caido) reportProblem('backend')
 
   if (!response.ok) {
     const error = new Error(data?.mensaje || 'No pudimos completar la operación. Intenta nuevamente.')
