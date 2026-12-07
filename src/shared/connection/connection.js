@@ -63,14 +63,14 @@ export function checkNow() {
       if (navigator.onLine === false) { flags.offline = true; return }
       flags.offline = false
       try {
-        await fetchJson('/api/ping', 5_000)
+        await fetchJson('/api/ping', 3_000)
         flags.web = false
       } catch {
         flags.web = true
         return
       }
       try {
-        const estado = await fetchJson('/api/estado', 8_000)
+        const estado = await fetchJson('/api/estado', 5_000)
         flags.backend = !estado.backend
       } catch {
         flags.backend = true
@@ -83,22 +83,24 @@ export function checkNow() {
   return checking
 }
 
-// Comprobación periódica: cada 60 s si todo está bien, cada 10 s mientras hay
-// un problema. Se pausa con la pestaña en segundo plano.
+// Comprobación periódica cada 5 s mientras la pestaña está visible, para avisar
+// en pocos segundos aunque el usuario no haga nada. Se pausa en segundo plano y
+// comprueba al instante al volver a la pestaña.
+const CHECK_EVERY_MS = 5_000
 let started = false
 function start() {
   if (started || typeof window === 'undefined') return
   started = true
   const tick = () => {
     if (!document.hidden) checkNow()
-    setTimeout(tick, snapshot.problema ? 10_000 : 60_000)
+    setTimeout(tick, CHECK_EVERY_MS)
   }
   // Primera comprobación al abrir la web: así se avisa aunque la página no pida
   // datos (p. ej. si se abrió la copia guardada con el servidor caído).
   setTimeout(tick, 1_500)
   window.addEventListener('offline', () => reportProblem('sin-internet'))
   window.addEventListener('online', () => { flags.offline = false; checkNow() })
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && snapshot.problema) checkNow() })
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNow() })
 }
 
 const subscribe = listener => { start(); listeners.add(listener); return () => listeners.delete(listener) }

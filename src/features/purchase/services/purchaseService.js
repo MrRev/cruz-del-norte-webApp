@@ -1,5 +1,8 @@
 import { postJson } from '../../../shared/api/http'
 
+// Pagar y emitir pueden tardar más (pasarela real): plazo más largo que el resto.
+const PAYMENT_TIMEOUT_MS = 15_000
+
 // Flujo de compra a través de api/compra.js (→ SC-02, SC-04, SC-05).
 // Al retener un asiento el servidor devuelve un token de compra que solo sirve
 // para esa reserva; las demás acciones lo exigen.
@@ -15,10 +18,10 @@ export const setPassenger = (token, { dni, nombres, apellidos }) => postJson('/a
 
 // Paga la reserva. La misma clave hace que un reintento no cobre dos veces;
 // si ya estaba pagada, el servidor devuelve ese pago.
-export const pay = ({ token, importe, idempotencyKey }) => postJson('/api/compra', { accion: 'pagar', token, importe, idempotencyKey })
+export const pay = ({ token, importe, idempotencyKey }) => postJson('/api/compra', { accion: 'pagar', token, importe, idempotencyKey }, { timeoutMs: PAYMENT_TIMEOUT_MS })
 
 // Emite el pasaje (PDF) a partir del pago aprobado.
-export const issueTicket = (token, idTransaccion) => postJson('/api/compra', { accion: 'emitir', token, idTransaccion })
+export const issueTicket = (token, idTransaccion) => postJson('/api/compra', { accion: 'emitir', token, idTransaccion }, { timeoutMs: PAYMENT_TIMEOUT_MS })
 
 export function newIdempotencyKey() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID()

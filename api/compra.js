@@ -8,7 +8,7 @@
 //   pasajero { token, dni, nombres, apellidos }
 //   pagar    { token, importe, idempotencyKey }     → { idTransaccion, estado }
 //   emitir   { token, idTransaccion }               → { codigo, documentoUrl, ... }
-import { HttpError, backend, handle, json, positiveInt, rateLimit, readJson, signPurchase, verifyPurchase } from './_lib/backend.js'
+import { HttpError, PAYMENT_TIMEOUT_MS, backend, handle, json, positiveInt, rateLimit, readJson, signPurchase, verifyPurchase } from './_lib/backend.js'
 
 const text = (value, name, max = 120) => {
   const clean = String(value ?? '').trim()
@@ -51,7 +51,7 @@ const actions = {
         method: 'POST',
         headers: { 'Idempotency-Key': `web-${idReserva}-${key}` },
         body: JSON.stringify({ idReserva, importe: importe.toFixed(2), medioPago: 'PASARELA', tokenPasarela }),
-      })
+      }, { timeoutMs: PAYMENT_TIMEOUT_MS })
       return { idTransaccion: pago.idTransaccion, estado: pago.estado }
     } catch (error) {
       if (error.caido === 'no-conecta') {
@@ -62,7 +62,7 @@ const actions = {
       }
       // Ya estaba pagada (p. ej. se cortó la conexión): se recupera ese pago.
       if (error.status !== 409 || !/pago aprobado/i.test(error.message)) throw error
-      const pago = await backend(`/api/v1/pagos/${idReserva}/aprobado`)
+      const pago = await backend(`/api/v1/pagos/${idReserva}/aprobado`, {}, { timeoutMs: PAYMENT_TIMEOUT_MS })
       return { idTransaccion: pago.idTransaccion, estado: 'APROBADO' }
     }
   },
@@ -70,7 +70,7 @@ const actions = {
   async emitir(body) {
     const { idReserva } = verifyPurchase(body.token)
     const idTransaccion = text(body.idTransaccion, 'La transacción', 80)
-    return backend('/api/v1/pasajes', { method: 'POST', body: JSON.stringify({ idReserva, idTransaccion }) })
+    return backend('/api/v1/pasajes', { method: 'POST', body: JSON.stringify({ idReserva, idTransaccion }) }, { timeoutMs: PAYMENT_TIMEOUT_MS })
   },
 }
 

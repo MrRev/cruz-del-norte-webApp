@@ -129,10 +129,13 @@ La web sigue abriendo y navegando, y avisa con una **franja arriba de la página
 | **El servidor de la web** (Vercel caído o pausado) | Para quien ya visitó la web desde ese navegador, el **service worker** abre la copia guardada: se navega por Inicio, Destinos, Servicios y Ayuda | "No pudimos conectar con nuestro sitio…" |
 | **El internet del usuario** | Igual que el anterior | "Sin conexión a internet…" |
 
-- **Cómo se detecta:** cada llamada a `/api` clasifica la falla (`src/shared/api/http.js`); además, al abrir la web y luego cada 60 s (cada 10 s mientras hay un problema) se consultan `/api/ping` (Vercel) y `/api/estado` (backend, vía `/openapi/sc01.json`). Se pausa con la pestaña en segundo plano.
-- **Tiempo límite:** las funciones de `api/` esperan al backend como máximo 8 s.
+- **Cómo se detecta:** cada llamada a `/api` clasifica la falla (`src/shared/api/http.js`); además, al abrir la web y luego **cada 5 s** con la pestaña visible se consultan `/api/ping` (Vercel) y `/api/estado` (backend). Si el tiempo real del mapa se corta, se comprueba al instante.
+- **`/api/estado` revisa lo necesario para vender**, no solo que los servicios estén encendidos: login, una búsqueda (SC-01 + base de datos), reservas (SC-02), pagos (SC-04) y pasajes (SC-05), en paralelo. Reutiliza el resultado 3 s en memoria.
+- **Tiempos límite:** consultas, mapa y reservar esperan al backend **3,5 s** en total (incluido el inicio de sesión); pagar y emitir, **12 s**. El navegador espera a nuestras funciones 5 s (15 s para pagar y emitir).
+- **Errores internos del backend (500/503, p. ej. la base de datos caída)** se muestran como "sistema de ventas no disponible", nunca el detalle técnico.
+- **Tiempos medidos:** backend que rechaza la conexión → aviso en ~1 s; backend colgado → ~4,5 s; caída con el usuario quieto → ≤5 s; base de datos caída → ~0,5 s; recuperación → "¡Listo!" en ≤5 s.
 - **Un asiento ocupado (409) o un pago rechazado no son caídas:** no muestran la franja.
-- **El aviso se mantiene al cambiar de página:** una respuesta exitosa de una página no da por recuperado el backend (puede venir de la caché de Vercel, como `/api/disponibilidad`). Solo `/api/estado`, sin caché, declara que volvió: con Reintentar o en la comprobación periódica (cada 10 s mientras hay un problema).
+- **El aviso se mantiene al cambiar de página:** una respuesta exitosa de una página no da por recuperado el backend (puede venir de la caché de Vercel, como `/api/disponibilidad`). Solo `/api/estado`, sin caché, declara que volvió: con Reintentar o en la comprobación periódica (cada 5 s).
 - **Pago:** si el backend no respondió antes de procesar, se informa *"No se realizó ningún cobro"*; si se agotó el tiempo, *"No pudimos confirmar tu pago a tiempo. Si vuelves a intentarlo no se te cobrará dos veces"* (cada pago usa su propia clave de idempotencia).
 - **Textos:** `src/shared/connection/ConnectionBanner.jsx` y `api/compra.js`.
 
@@ -179,7 +182,7 @@ Hoy el backend exige un token con rol `VENTAS` para consultar viajes, reservar, 
 | `/api/compra` | POST | `{ accion: retener \| liberar \| pasajero \| pagar \| emitir, ... }` |
 | `/api/dni` | POST | `{ dni, token }` → nombres y apellidos |
 | `/api/ping` | GET | ¿Responde el servidor de la web? (no toca el backend) |
-| `/api/estado` | GET | `{ backend: true/false }`, siempre consultado en el momento (sin caché) |
+| `/api/estado` | GET | `{ backend, servicios: { busqueda, reservas, pagos, pasajes } }`, sin caché de Vercel (3 s en memoria) |
 | `/api/tiempo-real` | GET | Token para el WebSocket de asientos (solo con `REALTIME_VENTAS_TOKEN=true`, ver "Tiempo real") |
 
 Como las llamadas al backend salen del servidor (no del navegador), el backend **no** necesita el dominio de Vercel en `CORS_ALLOWED_ORIGINS`.
