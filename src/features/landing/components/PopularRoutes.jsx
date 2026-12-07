@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useReconnects } from '../../../shared/connection/connection'
 import { ArrowRight, Clock3 } from 'lucide-react'
 import { Link } from 'react-router'
 import { getRoutes } from '../../travel/services/travelService'
@@ -7,14 +8,17 @@ import { formatShortDate, formatSoles, todayISO } from '../../../shared/format'
 // Tarjetas de rutas. `limit` recorta la lista (la portada muestra solo unas
 // cuantas; la página de Destinos las muestra todas).
 export function RouteGrid({ limit }) {
+  const reconnects = useReconnects()
   const [routes, setRoutes] = useState(null)
   const [error, setError] = useState(false)
 
   useEffect(() => {
     let active = true
-    getRoutes().then(data => active && setRoutes(data.rutas || [])).catch(() => active && setError(true))
+    getRoutes()
+      .then(data => { if (active) { setRoutes(data.rutas || []); setError(false) } })
+      .catch(() => active && setError(true))
     return () => { active = false }
-  }, [])
+  }, [reconnects])
 
   if (error) return <p className="rounded-xl bg-white p-6 text-ink-soft">No pudimos cargar las rutas en este momento. Usa el buscador para consultar salidas.</p>
 

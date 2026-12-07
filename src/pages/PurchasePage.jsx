@@ -5,6 +5,7 @@ import { Header } from '../shared/ui/Header'
 import { getSeatMap } from '../features/travel/services/travelService'
 import { MAX_SEATS, usePurchase } from '../features/purchase/hooks/usePurchase'
 import { useSeatRealtime } from '../features/purchase/hooks/useSeatRealtime'
+import { useReconnects } from '../shared/connection/connection'
 import { SeatMap } from '../features/purchase/components/SeatMap'
 import { PassengersStep } from '../features/purchase/components/PassengersStep'
 import { PaymentStep } from '../features/purchase/components/PaymentStep'
@@ -30,6 +31,7 @@ export function PurchasePage() {
   const { state, busy, error, secondsLeft, expired, total } = purchase
 
   const [map, setMap] = useState(null)
+  const reconnects = useReconnects()
   const [mapError, setMapError] = useState('')
 
   const loadMap = useCallback(async () => {
@@ -51,7 +53,7 @@ export function PurchasePage() {
     loadMap()
     const timer = setInterval(loadMap, live ? MAP_REFRESH_LIVE_MS : MAP_REFRESH_MS)
     return () => clearInterval(timer)
-  }, [loadMap, state.step, live])
+  }, [loadMap, state.step, live, reconnects])
 
   useEffect(() => { document.title = `Compra ${trip.origen} → ${trip.destino} · Cruz del Norte` }, [trip.origen, trip.destino])
   // Cada paso empieza arriba (en celular el botón "Continuar" queda al fondo).

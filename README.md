@@ -119,6 +119,34 @@ Que dos personas elijan el mismo asiento al mismo tiempo nunca termina en venta 
 
 Sin la variable (o en `false`), `/api/tiempo-real` responde 404 y la web refresca el mapa cada 15 s.
 
+## Si algo se cae
+
+La web sigue abriendo y navegando, y avisa con una **franja arriba de la página** (con botón **Reintentar**). Cuando todo vuelve, muestra *"¡Listo! Todo funciona con normalidad otra vez"*, la franja se oculta sola y las secciones con datos se recargan.
+
+| Qué falla | Qué pasa | Franja |
+|---|---|---|
+| **El backend** (VPS) | La web carga normal (la sirve Vercel); las secciones con datos muestran su mensaje | "Nuestro sistema de ventas no está disponible en este momento…" |
+| **El servidor de la web** (Vercel caído o pausado) | Para quien ya visitó la web desde ese navegador, el **service worker** abre la copia guardada: se navega por Inicio, Destinos, Servicios y Ayuda | "No pudimos conectar con nuestro sitio…" |
+| **El internet del usuario** | Igual que el anterior | "Sin conexión a internet…" |
+
+- **Cómo se detecta:** cada llamada a `/api` clasifica la falla (`src/shared/api/http.js`); además, al abrir la web y luego cada 60 s (cada 10 s mientras hay un problema) se consultan `/api/ping` (Vercel) y `/api/estado` (backend, vía `/openapi/sc01.json`). Se pausa con la pestaña en segundo plano.
+- **Tiempo límite:** las funciones de `api/` esperan al backend como máximo 8 s.
+- **Un asiento ocupado (409) o un pago rechazado no son caídas:** no muestran la franja.
+- **Pago:** si el backend no respondió antes de procesar, se informa *"No se realizó ningún cobro"*; si se agotó el tiempo, *"No pudimos confirmar tu pago a tiempo. Si vuelves a intentarlo no se te cobrará dos veces"* (cada pago usa su propia clave de idempotencia).
+- **Textos:** `src/shared/connection/ConnectionBanner.jsx` y `api/compra.js`.
+
+### Service worker (PWA)
+
+`vite.config.js` genera `dist/sw.js` desde `src/pwa/sw.template.js` en cada build, con la lista de archivos de la web y una versión nueva (así se reemplaza la copia guardada al publicar).
+
+- **Páginas:** primero la red; si Vercel no responde o no devuelve la web (por ejemplo, la página de "proyecto pausado"), se usa la copia guardada.
+- **Archivos de la web** (JS, CSS, íconos): se guardan al instalar.
+- **`/api/*` nunca se guarda:** viajes, compras y tokens siempre van a la red.
+- Solo se registra en el build publicado, no con `npm run dev`.
+- **Limitación:** funciona para quien ya visitó la web al menos una vez desde ese navegador. Una primera visita con Vercel caído no puede cargar nada.
+
+La web también es instalable (`public/manifest.webmanifest`): en el celular, "Agregar a pantalla de inicio".
+
 ## Rutas y próximas salidas
 
 El backend no tiene un endpoint que liste las rutas, así que las rutas que opera la empresa están en `src/features/travel/services/catalog.js` (`OPERATED_ROUTES`). La web consulta (vía `/api/disponibilidad`) la disponibilidad de cada una para los próximos `UPCOMING_DAYS` días (por defecto 7) y calcula precio desde, cantidad de salidas y próxima salida. El resultado se guarda en memoria 2 minutos.
@@ -149,6 +177,8 @@ Hoy el backend exige un token con rol `VENTAS` para consultar viajes, reservar, 
 | `/api/asientos?idViaje` | GET | Mapa de asientos con precios |
 | `/api/compra` | POST | `{ accion: retener \| liberar \| pasajero \| pagar \| emitir, ... }` |
 | `/api/dni` | POST | `{ dni, token }` → nombres y apellidos |
+| `/api/ping` | GET | ¿Responde el servidor de la web? (no toca el backend) |
+| `/api/estado` | GET | `{ backend: true/false }`, con caché de 10 s |
 | `/api/tiempo-real` | GET | Token para el WebSocket de asientos (solo con `REALTIME_VENTAS_TOKEN=true`, ver "Tiempo real") |
 
 Como las llamadas al backend salen del servidor (no del navegador), el backend **no** necesita el dominio de Vercel en `CORS_ALLOWED_ORIGINS`.
@@ -171,7 +201,7 @@ Como las llamadas al backend salen del servidor (no del navegador), el backend *
 ```text
 api/                            funciones de servidor (Vercel)
   _lib/backend.js               cuenta de servicio, tokens de compra, límites por IP
-  disponibilidad.js · asientos.js · compra.js · dni.js · tiempo-real.js
+  disponibilidad.js · asientos.js · compra.js · dni.js · tiempo-real.js · ping.js · estado.js
 vercel.json                     build, salida y redirección de páginas
 src/
   main.jsx                      punto de entrada
@@ -186,6 +216,8 @@ src/
     ui/                         cabecera, pie, logo y encabezado de página
     contact.js                  teléfonos, correo y agencias
     format.js                   moneda y fechas en es-PE
+  pwa/                          service worker (plantilla) y su registro
+  shared/connection/            estado de la conexión y franja de avisos
   styles.css                    Tailwind + paleta de la marca
 ```
 

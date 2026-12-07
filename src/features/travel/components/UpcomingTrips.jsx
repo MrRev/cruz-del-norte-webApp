@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useReconnects } from '../../../shared/connection/connection'
 import { AlertCircle, ArrowRight, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import { getUpcomingTrips } from '../services/travelService'
@@ -7,6 +8,7 @@ import { UPCOMING_DAYS } from '../services/catalog'
 
 // Todas las salidas con asientos libres de los próximos días, agrupadas por fecha.
 export function UpcomingTrips() {
+  const reconnects = useReconnects()
   const [state, setState] = useState({ loading: true, error: '', trips: [] })
 
   useEffect(() => {
@@ -15,7 +17,7 @@ export function UpcomingTrips() {
       .then(trips => active && setState({ loading: false, error: '', trips }))
       .catch(error => active && setState({ loading: false, error: error.message || 'No pudimos cargar las salidas.', trips: [] }))
     return () => { active = false }
-  }, [])
+  }, [reconnects])
 
   if (state.loading) return <div className="grid gap-3" aria-busy="true">{Array.from({ length: 4 }, (_, i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white" />)}</div>
   if (state.error) return <p className="flex items-center gap-2 rounded-xl bg-white p-5 text-ink-soft"><AlertCircle size={18} className="text-amber-600" aria-hidden="true" /> {state.error}</p>

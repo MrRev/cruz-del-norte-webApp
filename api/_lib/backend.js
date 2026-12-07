@@ -11,8 +11,25 @@ import crypto from 'node:crypto'
 const env = name => process.env[name] || ''
 const API_BASE_URL = () => (env('API_BASE_URL') || 'https://cruzdelnorte.duckdns.org').replace(/\/$/, '')
 
+// `caido` marca una falla de disponibilidad del backend (no responde, se agotó
+// el tiempo, nginx sin servicio detrás): la web muestra el aviso de "sistema
+// de ventas no disponible". 'sin-respuesta' = no se sabe si la operación se
+// procesó (p. ej. se agotó el tiempo); 'no-conecta' = no llegó a procesarse.
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status }
+  constructor(status, message, caido = null) { super(message); this.status = status; this.caido = caido }
+}
+
+const BACKEND_TIMEOUT_MS = 8_000
+const UNAVAILABLE = 'El sistema de ventas no está disponible en este momento. Intenta nuevamente en unos minutos.'
+
+// fetch con tiempo límite: distingue "no conecta" de "se agotó el tiempo".
+async function fetchBackend(url, options) {
+  try {
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) })
+  } catch (error) {
+    const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+    throw new HttpError(timeout ? 504 : 503, UNAVAILABLE, timeout ? 'sin-respuesta' : 'no-conecta')
+  }
 }
 
 // ---------- Respuestas ----------
@@ -27,7 +44,7 @@ export function handle(fn) {
       const status = error instanceof HttpError ? error.status : 500
       if (status >= 500) console.error('[api]', error)
       const mensaje = status >= 500 && !(error instanceof HttpError) ? 'Ocurrió un error inesperado. Intenta nuevamente.' : error.message
-      return json({ mensaje }, status)
+      return json(error?.caido ? { mensaje, caido: error.caido } : { mensaje }, status)
     }
   }
 }
@@ -42,20 +59,16 @@ let pending = null
 
 async function login() {
   if (!env('API_USUARIO') || !env('API_PASSWORD')) throw new HttpError(503, 'El sistema de ventas no está configurado.')
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL()}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usuario: env('API_USUARIO'), password: env('API_PASSWORD') }),
-    })
-  } catch {
-    throw new HttpError(503, 'No pudimos conectar con el sistema de ventas. Intenta nuevamente en unos minutos.')
-  }
+  const response = await fetchBackend(`${API_BASE_URL()}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ usuario: env('API_USUARIO'), password: env('API_PASSWORD') }),
+  })
   const data = await response.json().catch(() => null)
   if (!response.ok || !data?.access_token) {
     console.error('[api] login del backend rechazado', response.status)
-    throw new HttpError(503, 'El sistema de ventas no está disponible en este momento.')
+    // Sin login no funciona nada: para el cliente es el sistema caído.
+    throw new HttpError(503, UNAVAILABLE, 'no-conecta')
   }
   cached = { token: data.access_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000 }
   return cached.token
@@ -81,12 +94,7 @@ export async function backend(path, options = {}, retried = false) {
   const headers = { Accept: 'application/json', ...(options.headers || {}) }
   if (options.body) headers['Content-Type'] = 'application/json'
   headers.Authorization = `Bearer ${await serviceToken()}`
-  let response
-  try {
-    response = await fetch(`${API_BASE_URL()}${path}`, { ...options, headers })
-  } catch {
-    throw new HttpError(503, 'No pudimos conectar con el sistema de ventas. Intenta nuevamente en unos minutos.')
-  }
+  const response = await fetchBackend(`${API_BASE_URL()}${path}`, { ...options, headers })
   if (response.status === 401 && !retried) {
     await serviceToken(true)
     return backend(path, options, true)
@@ -96,7 +104,12 @@ export async function backend(path, options = {}, retried = false) {
   try { data = raw ? JSON.parse(raw) : null } catch { data = null }
   if (!response.ok) {
     // 401/403 serían un problema de la cuenta de servicio, no del cliente.
-    if (response.status === 401 || response.status === 403) throw new HttpError(503, 'El sistema de ventas no está disponible en este momento.')
+    if (response.status === 401 || response.status === 403) throw new HttpError(503, UNAVAILABLE, 'no-conecta')
+    // 502/503/504 sin cuerpo JSON: es nginx diciendo que el servicio no está detrás.
+    // (Los 502/504 con JSON son respuestas del servicio, p. ej. de la pasarela.)
+    if (!data && [502, 503, 504].includes(response.status)) {
+      throw new HttpError(response.status, UNAVAILABLE, response.status === 504 ? 'sin-respuesta' : 'no-conecta')
+    }
     throw new HttpError(response.status, data?.mensaje || data?.detail || 'No pudimos completar la operación.')
   }
   return data

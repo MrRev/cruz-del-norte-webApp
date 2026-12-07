@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useReconnects } from '../../../shared/connection/connection'
 import { ArrowLeftRight, CalendarDays, MapPin, Search } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { getRoutes } from '../services/travelService'
@@ -7,6 +8,7 @@ import { todayISO } from '../../../shared/format'
 const fieldClass = 'h-12 w-full rounded-lg border border-line bg-white pl-10 pr-3 text-[15px] text-ink outline-none transition focus:border-mint-500 focus:ring-3 focus:ring-mint-200/60'
 
 export function SearchForm({ initial = {}, compact = false }) {
+  const reconnects = useReconnects()
   const navigate = useNavigate()
   const [cities, setCities] = useState([])
   const [origen, setOrigen] = useState(initial.origen || 'Lima')
@@ -18,7 +20,7 @@ export function SearchForm({ initial = {}, compact = false }) {
     let active = true
     getRoutes().then(data => active && setCities(data.ciudades || [])).catch(() => active && setCities([]))
     return () => { active = false }
-  }, [])
+  }, [reconnects])
 
   const swap = () => { setOrigen(destino); setDestino(origen) }
 

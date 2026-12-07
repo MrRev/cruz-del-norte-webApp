@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 
 // En desarrollo (`npm run dev`) ejecuta las funciones de la carpeta api/ igual
 // que Vercel: /api/<nombre> → api/<nombre>.js, exportando GET/POST con la API
@@ -42,6 +43,25 @@ function vercelFunctionsInDev() {
   }
 }
 
+// Genera dist/sw.js a partir de src/pwa/sw.template.js con la lista de
+// archivos del build. La versión cambia con cada build, así el navegador
+// reemplaza la copia guardada cuando se publica algo nuevo.
+function serviceWorker() {
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const files = Object.keys(bundle).filter(file => !file.endsWith('.map'))
+      const precache = ['/index.html', ...files.filter(f => f !== 'index.html').map(f => `/${f}`), '/favicon.svg', '/manifest.webmanifest']
+      const version = crypto.createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12)
+      const source = fs.readFileSync(path.resolve('src/pwa/sw.template.js'), 'utf8')
+        .replace('__VERSION__', version)
+        .replace('__PRECACHE__', JSON.stringify(precache))
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   // Variables del servidor (sin prefijo VITE_) desde .env.local, para las
   // funciones de api/ en desarrollo. Nunca llegan al navegador.
@@ -57,5 +77,5 @@ export default defineConfig(({ mode }) => {
     throw new Error(`${leaked.join(', ')}: las credenciales no pueden llevar el prefijo VITE_ porque quedarían públicas. Use los nombres de .env.example.`)
   }
 
-  return { plugins: [react(), tailwindcss(), vercelFunctionsInDev()] }
+  return { plugins: [react(), tailwindcss(), vercelFunctionsInDev(), serviceWorker()] }
 })
