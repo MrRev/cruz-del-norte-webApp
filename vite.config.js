@@ -52,7 +52,7 @@ function serviceWorker() {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter(file => !file.endsWith('.map'))
-      const precache = ['/index.html', ...files.filter(f => f !== 'index.html').map(f => `/${f}`), '/favicon.svg', '/manifest.webmanifest']
+      const precache = ['/index.html', ...files.filter(f => f !== 'index.html').map(f => `/${f}`), '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png']
       const version = crypto.createHash('sha256').update(precache.join('|')).digest('hex').slice(0, 12)
       const source = fs.readFileSync(path.resolve('src/pwa/sw.template.js'), 'utf8')
         .replace('__VERSION__', version)
